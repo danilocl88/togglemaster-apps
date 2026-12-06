@@ -81,13 +81,13 @@ func main() {
 	instrument := func(route string, handler http.Handler) http.Handler {
 		labels := prometheus.Labels{"route": route}
 
-		return otelhttp.NewHandler(promhttp.InstrumentHandlerDuration(
+		return otelhttp.NewHandler(observedHTTP(route, promhttp.InstrumentHandlerDuration(
 			durations.MustCurryWith(labels),
 			promhttp.InstrumentHandlerCounter(
 				requests.MustCurryWith(labels),
 				faultGuard(handler),
 			),
-		), route)
+		)), route)
 	}
 
 	mux.Handle("/metrics", promhttp.Handler())

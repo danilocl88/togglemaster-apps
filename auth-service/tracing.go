@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/propagation"
 	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -42,6 +44,16 @@ func setupTracing(ctx context.Context) (func(), error) {
 		),
 	)
 
+	metricExporter, err := otlpmetrichttp.New(ctx)
+	if err != nil {
+		_ = provider.Shutdown(ctx)
+		return nil, err
+	}
+	meterProvider := sdkmetric.NewMeterProvider(
+		sdkmetric.WithResource(sdkresource.NewWithAttributes("", attribute.String("service.name", "auth-service"), attribute.String("deployment.environment.name", "academy"))),
+		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter, sdkmetric.WithInterval(15*time.Second))),
+	)
+	otel.SetMeterProvider(meterProvider)
 	otel.SetTracerProvider(provider)
 	otel.SetTextMapPropagator(
 		propagation.NewCompositeTextMapPropagator(
@@ -58,6 +70,9 @@ func setupTracing(ctx context.Context) (func(), error) {
 		)
 		defer cancel()
 
+		if err := meterProvider.Shutdown(timeoutCtx); err != nil {
+			log.Printf("Erro ao finalizar metricas: %v", err)
+		}
 		if err := provider.Shutdown(timeoutCtx); err != nil {
 			log.Printf("Erro ao finalizar OpenTelemetry: %v", err)
 		}

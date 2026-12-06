@@ -50,7 +50,7 @@ Ele funciona da seguinte forma:
     TARGETING_SERVICE_URL="http://localhost:8003"
 
     # Chave de API que você criou no passo 2
-    SERVICE_API_KEY="SUA_CHAVE_DE_SERVICO"
+    SERVICE_API_KEY="<SERVICE_API_KEY>"
 
     # --- Configuração da AWS (Obrigatório para o desafio) ---
     # Cole a URL da fila SQS que você criou no console da AWS
