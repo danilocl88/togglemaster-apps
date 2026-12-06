@@ -131,7 +131,7 @@ func main() {
 	// --- Rotas ---
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", app.healthHandler)
-	mux.Handle("/evaluate", otelhttp.NewHandler(http.HandlerFunc(app.evaluationHandler), "GET /evaluate"))
+	mux.Handle("/evaluate", otelhttp.NewHandler(observedHTTP("/evaluate", http.HandlerFunc(app.evaluationHandler)), "GET /evaluate"))
 
 	log.Printf("Serviço de Avaliação (Go) rodando na porta %s", port)
 	if err := http.ListenAndServe(":"+port, mux); err != nil {

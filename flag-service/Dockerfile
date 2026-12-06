@@ -23,4 +23,6 @@ USER app
 
 EXPOSE 8002
 
-CMD ["python", "app.py"]
+ENV OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=false
+ENV OTEL_LOGS_EXPORTER=none
+CMD ["opentelemetry-instrument", "python", "app.py"]
