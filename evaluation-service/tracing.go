@@ -37,7 +37,7 @@ func setupTracing(ctx context.Context) (func(), error) {
 			sdkresource.NewWithAttributes(
 				"",
 				attribute.String("service.name", "evaluation-service"),
-				attribute.String("deployment.environment.name", "fiap-lab"),
+				attribute.String("deployment.environment.name", "academy"),
 			),
 		),
 	)

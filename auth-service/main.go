@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
+	"crypto/subtle"
 	"database/sql"
+	"sync/atomic"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"log"
 	"net/http"
 	"os"
@@ -21,6 +25,8 @@ type App struct {
 func main() {
 	// Carrega o .env para desenvolvimento local. Em produção, isso não fará nada.
 	_ = godotenv.Load()
+	shutdownTracing, err := setupTracing(context.Background())
+	if err != nil { log.Printf("Tracing: %v", err) } else { defer shutdownTracing() }
 
 	// --- Configuração ---
 	port := os.Getenv("PORT")
@@ -75,16 +81,17 @@ func main() {
 	instrument := func(route string, handler http.Handler) http.Handler {
 		labels := prometheus.Labels{"route": route}
 
-		return promhttp.InstrumentHandlerDuration(
+		return otelhttp.NewHandler(promhttp.InstrumentHandlerDuration(
 			durations.MustCurryWith(labels),
 			promhttp.InstrumentHandlerCounter(
 				requests.MustCurryWith(labels),
-				handler,
+				faultGuard(handler),
 			),
-		)
+		), route)
 	}
 
 	mux.Handle("/metrics", promhttp.Handler())
+	mux.HandleFunc("/__lab/arm", armFault)
 	mux.HandleFunc("/health", app.healthHandler)
 
 	// Endpoint público para validar uma chave
@@ -124,4 +131,28 @@ func connectDB(databaseURL string) (*sql.DB, error) {
 
 	log.Println("Conectado ao PostgreSQL com sucesso!")
 	return db, nil
+}
+
+var failed atomic.Bool
+
+func armFault(w http.ResponseWriter, r *http.Request) {
+    token := os.Getenv("LAB_FAULT_TOKEN")
+    if os.Getenv("ENABLE_LAB_FAULTS") != "true" || r.Method != http.MethodPost ||
+        token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Lab-Token")), []byte(token)) != 1 {
+        http.NotFound(w, r)
+        return
+    }
+    failed.Store(true)
+    w.WriteHeader(http.StatusNoContent)
+}
+
+func faultGuard(next http.Handler) http.Handler {
+    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        if os.Getenv("ENABLE_LAB_FAULTS") == "true" && failed.Load() {
+            log.Print("controlled transient failure: HTTP 503")
+            http.Error(w, "temporary lab failure", http.StatusServiceUnavailable)
+            return
+        }
+        next.ServeHTTP(w, r)
+    })
 }

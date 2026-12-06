@@ -6,6 +6,10 @@ import uuid
 import time
 import logging
 import boto3
+from opentelemetry import trace, propagate, metrics
+from opentelemetry.trace import SpanKind, Status, StatusCode
+tracer = trace.get_tracer('togglemaster.analytics')
+events = metrics.get_meter('togglemaster').create_counter('togglemaster_analytics_events')
 from botocore.exceptions import NoCredentialsError, ClientError
 from flask import Flask, jsonify
 from dotenv import load_dotenv
@@ -44,6 +48,16 @@ except Exception as e:
 # --- SQS Worker ---
 
 def process_message(message):
+    attrs = message.get('MessageAttributes', {})
+    carrier = {k: v['StringValue'] for k, v in attrs.items()
+               if k in ('traceparent', 'tracestate') and 'StringValue' in v}
+    with tracer.start_as_current_span('SQS process', context=propagate.extract(carrier),
+                                      kind=SpanKind.CONSUMER,
+                                      attributes={'messaging.system': 'aws_sqs', 'messaging.operation.type': 'process'}) as span:
+        _process_message(message, span)
+
+
+def _process_message(message, span):
     """ Processa uma única mensagem SQS e a insere no DynamoDB """
     try:
         log.info(f"Processando mensagem ID: {message['MessageId']}")
@@ -67,6 +81,7 @@ def process_message(message):
             Item=item
         )
 
+        events.add(1, {'result': 'success'})
         log.info(f"Evento {event_id} (Flag: {body['flag_name']}) salvo no DynamoDB.")
 
         # Se tudo deu certo, deleta a mensagem da fila
@@ -76,12 +91,18 @@ def process_message(message):
         )
 
     except json.JSONDecodeError:
+        span.set_status(Status(StatusCode.ERROR))
+        events.add(1, {'result': 'error'})
         log.error(f"Erro ao decodificar JSON da mensagem ID: {message['MessageId']}")
         # Não deleta a mensagem, pode ser uma "poison pill"
     except ClientError as e:
+        span.set_status(Status(StatusCode.ERROR))
+        events.add(1, {'result': 'error'})
         log.error(f"Erro do Boto3 (DynamoDB ou SQS) ao processar {message['MessageId']}: {e}")
         # Não deleta a mensagem, tenta novamente
     except Exception as e:
+        span.set_status(Status(StatusCode.ERROR))
+        events.add(1, {'result': 'error'})
         log.error(f"Erro inesperado ao processar {message['MessageId']}: {e}")
         # Não deleta a mensagem, tenta novamente
 
@@ -94,7 +115,8 @@ def sqs_worker_loop():
             response = sqs_client.receive_message(
                 QueueUrl=SQS_QUEUE_URL,
                 MaxNumberOfMessages=10,  # Processa em lotes de até 10
-                WaitTimeSeconds=20
+                WaitTimeSeconds=20,
+                MessageAttributeNames=['traceparent', 'tracestate']
             )
 
             messages = response.get('Messages', [])
@@ -117,6 +139,8 @@ def sqs_worker_loop():
 # --- Servidor Flask (Apenas para Health Check) ---
 
 app = Flask(__name__)
+from telemetry import install_http_metrics
+install_http_metrics(app)
 
 @app.route('/health')
 def health():

@@ -17,6 +17,8 @@ log = logging.getLogger(__name__)
 load_dotenv()
 
 app = Flask(__name__)
+from telemetry import install_http_metrics
+install_http_metrics(app)
 
 # --- Configuração ---
 DATABASE_URL = os.getenv("DATABASE_URL")

@@ -1,0 +1,5 @@
+# Fase 4 — instrumentação
+
+Tracing HTTP do evaluation preservado, auth com OTel HTTP e métrica nativa Prometheus, Python com auto-instrumentação Flask/requests/psycopg2/botocore e métricas customizadas, SQS com contexto W3C e spans producer/consumer. Falha transitória auth somente com ENABLE_LAB_FAULTS=true e LAB_FAULT_TOKEN externo. Não habilitar fora do lab.
+
+Antes de merge: executar go mod tidy em auth-service (grafo inicial derivado do evaluation), gofmt, go test, go vet, testes de Python, builds e gates de segurança existentes. Avaliar exportação de métricas Go via OTLP (pendente nesta revisão; auth usa scrape nativo), logs correlacionados Go e status do CI. Após merge e push ECR confirmado, atualizar manifests com OTEL_SERVICE_NAME, OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-gateway.monitoring.svc.cluster.local:4318, OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf, OTEL_TRACES_EXPORTER=otlp, OTEL_METRICS_EXPORTER=otlp, OTEL_LOGS_EXPORTER=none. Logs stdout via agente. Não confundir alteração de código com teste real de APM.
